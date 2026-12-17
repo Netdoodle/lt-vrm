@@ -73,7 +73,7 @@ handful of vendors. LT-VRM is different:
 | **Assessments** | 5 built-in templates + custom builder, secure tokenized vendor portal (no vendor accounts), per-question Approve / Reject / Request-Clarification, unlimited rounds, full event trail | Assessments |
 | **360° vendor profile** | Legal identity, registration, leadership, certifications, sanctions status — all intelligence in one tabbed view | Vendor profile → Overview |
 | **Analyst dashboard + user management** | Invite users, role matrix (Admin / Analyst / Viewer / Vendor-portal), activate/deactivate, password resets, audit trail | Dashboard, Users & Access |
-| **Transparent 0–1000 risk score** | 6-factor weighted model with bands, history chart, and a "what's dragging this down" breakdown | Vendor profile → Risk Score |
+| **Transparent 0–1000 risk score** | Inherent vs residual risk, 5-factor control rating with bands, history chart, and a "what's dragging this down" breakdown | Vendor profile → Risk Score |
 | **Competitive extras** | Risk register with 5×5 heat map, issues & SLA remediation, fourth-party mapping, offboarding checklists, alerts center, obligations calendar, board report, CSV exports, global search, framework mapping (ISO / SOC 2 / GDPR / NIST / DORA / FFIEC) | Sidebar |
 | **Premium UI** | Dark navy + gold theme, Poppins/Inter, fluid animated interface that feels like paid software | Everywhere |
 | **Learn TPRM** | Full-lifecycle education, glossary, and a path to the free **TPRM Warrior** certification | Learn TPRM |
@@ -124,18 +124,25 @@ Add keys anytime in **Settings → Integrations** and scans switch to **Live** a
 
 ## ⚖️ The 0–1000 risk score
 
-A transparent, explainable model — **lower = more dangerous, higher = more secure.**
+A transparent, explainable model — **lower = more dangerous, higher = more secure.** It keeps three numbers apart:
 
-| Factor | Weight |
+1. **Inherent risk (0–100)** — exposure before controls, from the onboarding questionnaire (data, network access,
+   criticality, regulation, subcontractors, replaceability). Bands: <25 Low · 25–44 Medium · 45–69 High · 70+ Critical.
+2. **Control rating (0–1000)** — how well the vendor manages that exposure:
+
+| Control factor | Weight |
 |---|---|
-| Assessment results | 25% |
-| Breach & dark-web exposure | 20% |
+| Assessment results | 30% |
+| Breach & dark-web exposure | 25% |
+| Compliance health (docs, clauses, issues) | 20% |
 | Digital footprint hygiene | 15% |
-| Compliance health (docs, clauses, issues) | 15% |
-| Inherent criticality | 15% |
 | Adverse media | 10% |
 
-`Composite = Σ(factor 0–100 × weight) ÷ coverage × 10`, over factors with real data only.
+   `Control = Σ(factor 0–100 × weight) ÷ coverage × 10`, over factors with real data only.
+
+3. **Residual score (0–1000, the headline)** — what is left after controls. Controls cut inherent risk by up to 75%:
+
+   `residual_risk = inherent × (1 − 0.75 × control ÷ 1000)` · `score = 1000 − residual_risk × 10`, then caps.
 
 **Bands:** 0–399 Critical · 400–599 High · 600–749 Moderate · 750–899 Good · 900–1000 Excellent.
 

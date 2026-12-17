@@ -108,9 +108,11 @@ include __DIR__ . '/../partials/header.php';
 
 <div class="card">
   <h2>Methodology note</h2>
-  <p class="muted small">Vendor risk scores (0–1000, higher = safer) are a weighted composite of six factors:
-    assessment results 25%, breach &amp; dark-web exposure 20%, digital-footprint hygiene 15%, compliance health
-    (documents, contract clauses, open issues) 15%, inherent criticality 15%, adverse media 10%.
+  <p class="muted small">Vendor risk scores (0–1000, higher = safer) are residual scores: inherent risk (0–100, from
+    onboarding: data, access, criticality, regulation, subcontractors, replaceability) reduced by the vendor's control
+    rating by up to 75%. The control rating (0–1000) weighs assessment results 30%, breach &amp; dark-web exposure 25%,
+    compliance health (documents, contract clauses, open issues) 20%, digital-footprint hygiene 15% and adverse media 10%.
+    Sanctions flags cap a score at 399 and open critical issues at 599.
     Bands: 0–399 Critical · 400–599 High · 600–749 Moderate · 750–899 Good · 900–1000 Excellent.
     Assessment results carry full credit for 12 months, then decay toward neutral by month 24 — stale
     due diligence does not vouch for a vendor. Statistics cover the active portfolio (terminated vendors excluded).</p>

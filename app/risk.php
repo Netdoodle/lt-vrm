@@ -4,34 +4,53 @@
  *
  * Low score = dangerous · High score = secure.
  *
- * The composite score is a transparent weighted model over six factors,
- * each first normalized to 0–100 (100 = best possible):
+ * The model separates three things TPRM programs keep apart:
  *
- *   Factor                  Weight   Where it comes from
- *   ---------------------   ------   -------------------------------------
- *   Assessment results        25%    Latest approved assessment score
- *   Breach exposure           20%    Count/severity/recency of breaches
- *   Digital footprint         15%    pass/warn/fail hygiene checks
- *   Adverse media             10%    Relevant negative news (severity-weighted)
- *   Compliance health         15%    Valid docs + contract clauses + open issues
- *   Inherent criticality      15%    Onboarding inherent-risk questionnaire
+ *  1. INHERENT RISK (0–100, higher = more exposure) — the risk the relationship
+ *     creates before looking at the vendor's defenses: data touched, network
+ *     access, business criticality, regulation, subcontractors, replaceability.
+ *     Captured by the onboarding questionnaire (vendors.inherent_risk).
+ *     Bands: <25 Low · 25–44 Medium · 45–69 High · 70+ Critical.
  *
- * Composite = round( Σ(factor × weight) / coverage × 10 )  →  0–1000.
+ *  2. CONTROL RATING (0–1000, higher = stronger) — how well the vendor manages
+ *     that risk. A weighted model over five factors, each normalized to 0–100:
+ *
+ *       Factor                  Weight   Where it comes from
+ *       ---------------------   ------   -------------------------------------
+ *       Assessment results        30%    Latest approved assessment score
+ *       Breach exposure           25%    Count/severity/recency of breaches
+ *       Compliance health         20%    Valid docs + contract clauses + open issues
+ *       Digital footprint         15%    pass/warn/fail hygiene checks
+ *       Adverse media             10%    Relevant negative news (severity-weighted)
+ *
+ *     Control = round( Σ(factor × weight) / coverage × 10 ).
+ *
+ *  3. RESIDUAL SCORE (0–1000, the headline vendors.risk_score) — what is left
+ *     after controls. Controls reduce inherent risk by up to 75%; no control set
+ *     removes it entirely:
+ *
+ *       residual_risk = inherent × (1 − 0.75 × control / 1000)      (0–100)
+ *       score         = round( 1000 − residual_risk × 10 ), then caps
+ *
+ *     So a low-exposure vendor stays low-risk even with weak controls, and a
+ *     critical vendor can only reach the top bands with strong, proven controls.
+ *
  * Bands: 0–399 Critical · 400–599 High · 600–749 Moderate · 750–899 Good · 900–1000 Excellent.
  *
  * Data honesty rules:
  *  - Demo-mode findings NEVER count. An external-intelligence factor (breach,
  *    footprint, news) with no real data is "not assessed" (null) and its weight
  *    is spread over the factors that do have data. "coverage" is the share of
- *    the model backed by real data.
- *  - Internal factors (assessment, compliance, inherent) always count: "never
- *    assessed" is a known gap, scored as neutral-50, not missing data.
+ *    the control model backed by real data.
+ *  - Internal factors (assessment, compliance) always count: "never assessed"
+ *    is a known gap, scored as neutral-50, not missing data.
  *  - Missing data must not inflate a score: below 60% coverage the score is
  *    capped at 749 (top of Moderate).
- *  - Hard caps override the average: sanctions "flagged" caps at 399 (Critical);
+ *  - Hard caps override the model: sanctions "flagged" caps at 399 (Critical);
  *    an open critical issue caps at 599 (High).
  */
 
+const VA_MAX_MITIGATION   = 0.75;
 const VA_INTEL_FACTORS    = ['breach', 'footprint', 'news'];
 const VA_MIN_COVERAGE     = 0.60;
 const VA_LOW_COVERAGE_CAP = 749;
@@ -39,9 +58,24 @@ const VA_SANCTIONS_CAP    = 399;
 const VA_CRITICAL_ISSUE_CAP = 599;
 const VA_STALE_INTEL_DAYS = 365;
 
+/** Control-rating factor weights (sum to 1.0). Inherent risk is not a control factor. */
 function risk_weights(): array {
-    return ['assessment' => 0.25, 'breach' => 0.20, 'footprint' => 0.15,
-            'news' => 0.10, 'compliance' => 0.15, 'inherent' => 0.15];
+    return ['assessment' => 0.30, 'breach' => 0.25, 'compliance' => 0.20,
+            'footprint' => 0.15, 'news' => 0.10];
+}
+
+/** Inherent-risk band for a 0-100 inherent value (thresholds match the onboarding tier suggestion). */
+function inherent_band(int $inherent): array {
+    if ($inherent >= 70) return ['label' => 'Critical', 'class' => 'band-critical'];
+    if ($inherent >= 45) return ['label' => 'High',     'class' => 'band-high'];
+    if ($inherent >= 25) return ['label' => 'Medium',   'class' => 'band-moderate'];
+    return ['label' => 'Low', 'class' => 'band-good'];
+}
+
+/** Residual risk (0-100) left after controls: inherent × (1 − max_mitigation × control/1000). */
+function residual_risk(int $inherent, int $control): float {
+    $c = max(0, min(1000, $control)) / 1000;
+    return round(max(0, min(100, $inherent)) * (1 - VA_MAX_MITIGATION * $c), 1);
 }
 
 /** When a vendor's live intelligence scan of this kind last ran (null = never live-scanned). */
@@ -120,25 +154,23 @@ function risk_factors(int $vendorId): array {
     }
     $compliance = max(0, $score);
 
-    // 6) Inherent criticality: invert the 0-100 inherent risk captured at onboarding.
-    $inherent = max(0, 100 - (int)$v['inherent_risk']);
-
     $r = fn (?float $x) => $x === null ? null : round($x, 1);
     return [
         'assessment' => $r($assessment), 'breach' => $r($breach),
-        'footprint'  => $r($footprint),  'news'   => $r($news),
-        'compliance' => $r($compliance), 'inherent' => $r((float)$inherent),
+        'compliance' => $r($compliance), 'footprint' => $r($footprint),
+        'news'       => $r($news),
     ];
 }
 
 /**
- * Full evaluation: factors, coverage, the uncapped weighted score, caps applied,
- * the final 0-1000 score, and plain-language notes for the analyst.
+ * Full evaluation: control factors and coverage, the control rating, inherent and
+ * residual risk, the uncapped residual score, caps applied, the final 0-1000 score,
+ * and plain-language notes for the analyst.
  */
 function risk_evaluate(int $vendorId): array {
     $factors = risk_factors($vendorId);
     if (!$factors) return [];
-    $v = row('SELECT tier, sanctions_status FROM vendors WHERE id = ?', [$vendorId]);
+    $v = row('SELECT tier, sanctions_status, inherent_risk FROM vendors WHERE id = ?', [$vendorId]);
 
     $coverage = 0.0; $sum = 0.0;
     foreach (risk_weights() as $k => $w) {
@@ -146,7 +178,10 @@ function risk_evaluate(int $vendorId): array {
         $coverage += $w;
         $sum += $factors[$k] * $w;
     }
-    $raw = $coverage > 0 ? (int)max(0, min(1000, round($sum / $coverage * 10))) : 500;
+    $control  = $coverage > 0 ? (int)max(0, min(1000, round($sum / $coverage * 10))) : 500;
+    $inherent = (int)max(0, min(100, (int)$v['inherent_risk']));
+    $residual = residual_risk($inherent, $control);
+    $raw      = (int)max(0, min(1000, round(1000 - $residual * 10)));
 
     $caps = [];
     if ($coverage < VA_MIN_COVERAGE) {
@@ -179,22 +214,31 @@ function risk_evaluate(int $vendorId): array {
         }
     }
 
-    return ['factors' => $factors, 'coverage' => round($coverage, 2), 'raw' => $raw,
+    if ($inherent >= 70 && $control < 600) {
+        $notes[] = 'Critical inherent exposure with a weak control rating (' . $control . ') — prioritise assessment and remediation.';
+    }
+
+    return ['factors' => $factors, 'coverage' => round($coverage, 2), 'control' => $control,
+            'inherent' => $inherent, 'residual_risk' => $residual, 'raw' => $raw,
             'caps' => $caps, 'score' => $score, 'notes' => $notes];
 }
 
-/** Recompute, persist and return the composite 0-1000 score. */
+/** Recompute, persist and return the residual 0-1000 score. */
 function recompute_risk(int $vendorId): int {
     $eval = risk_evaluate($vendorId);
     if (!$eval) return 500;
     $composite = $eval['score'];
 
     $old = (int)scalar('SELECT risk_score FROM vendors WHERE id = ?', [$vendorId]);
-    q('UPDATE vendors SET risk_score = ? WHERE id = ?', [$composite, $vendorId]);
+    // A previous score from the pre-v3 model (no control rating) measured something
+    // different, so a change against it is a model change, not a vendor getting worse.
+    $prev = json_decode((string)scalar('SELECT breakdown FROM risk_scores WHERE vendor_id = ? ORDER BY id DESC LIMIT 1', [$vendorId]), true);
+    $comparable = is_array($prev) && isset($prev['control']);
+    q('UPDATE vendors SET risk_score = ?, control_score = ? WHERE id = ?', [$composite, $eval['control'], $vendorId]);
     q('INSERT INTO risk_scores (vendor_id, score, breakdown) VALUES (?,?,?)',
       [$vendorId, $composite, json_encode($eval)]);
 
-    if ($old && $composite < $old - 75) {
+    if ($old && $comparable && $composite < $old - 75) {
         $name = (string)scalar('SELECT name FROM vendors WHERE id = ?', [$vendorId]);
         add_alert($vendorId, 'score_drop', $name . ' risk score dropped from ' . $old . ' to ' . $composite, 'critical');
     }
@@ -206,7 +250,7 @@ function risk_drivers(array $factors): array {
     $labels = [
         'assessment' => 'Assessment results', 'breach' => 'Breach & dark-web exposure',
         'footprint' => 'Digital footprint hygiene', 'news' => 'Adverse media',
-        'compliance' => 'Contract & document compliance', 'inherent' => 'Inherent criticality',
+        'compliance' => 'Contract & document compliance',
     ];
     $out = [];
     $factors = array_filter($factors, fn ($x) => $x !== null);

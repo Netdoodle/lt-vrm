@@ -16,7 +16,7 @@
 function va_hint_texts(): array {
     return [
         'risk_score' => ['The 0–1000 Risk Score',
-            "One number that sums up how safe this vendor is. LOW = dangerous, HIGH = secure. It blends six things: their questionnaire results (25%), breach history (20%), how healthy their public internet setup looks (15%), paperwork & contract health (15%), how critical they are to you (15%), and negative news (10%).",
+            "One number for the risk this vendor leaves you with. LOW = dangerous, HIGH = secure. It starts from inherent risk (how much exposure the relationship creates) and subtracts credit for the vendor's controls: questionnaire results (30%), breach history (25%), paperwork & contract health (20%), public internet hygiene (15%) and negative news (10%). Strong controls cut inherent risk by up to 75%.",
             ["Click the vendor → Risk Score tab to see exactly what is pulling the score down",
              "Press “Recalculate now” after you change anything important",
              "Red (0–399) means act now; green (900+) means relax"]],
