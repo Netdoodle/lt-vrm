@@ -147,8 +147,8 @@ function va_seed_demo(PDO $pdo): void {
     $insK = $pdo->prepare('INSERT INTO contracts (vendor_id, title, contract_type, value_amount, currency, start_date, end_date,
         auto_renew, notice_period_days, clause_right_to_audit, clause_data_protection, clause_termination, clause_sla, status, notes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
     $insB = $pdo->prepare('INSERT INTO breach_findings (vendor_id, source, breach_name, breach_date, records_exposed, data_classes, severity, description, dark_web_mentions) VALUES (?,?,?,?,?,?,?,?,?)');
-    $insF = $pdo->prepare('INSERT INTO footprint_findings (vendor_id, category, item, status, detail) VALUES (?,?,?,?,?)');
-    $insN = $pdo->prepare('INSERT INTO news_items (vendor_id, headline, source, published_date, category, severity, relevant, summary) VALUES (?,?,?,?,?,?,?,?)');
+    $insF = $pdo->prepare('INSERT INTO footprint_findings (vendor_id, category, item, status, detail, is_demo) VALUES (?,?,?,?,?,1)');
+    $insN = $pdo->prepare('INSERT INTO news_items (vendor_id, headline, source, published_date, category, severity, relevant, summary, is_demo) VALUES (?,?,?,?,?,?,?,?,1)');
     $insI = $pdo->prepare('INSERT INTO issues (vendor_id, title, description, severity, status, sla_due, remediation_plan, source) VALUES (?,?,?,?,?,?,?,?)');
     $insR = $pdo->prepare('INSERT INTO risk_register (vendor_id, title, description, likelihood, impact, treatment, treatment_plan, status, review_date) VALUES (?,?,?,?,?,?,?,?,?)');
     $insP = $pdo->prepare('INSERT INTO fourth_parties (vendor_id, name, service, criticality, notes) VALUES (?,?,?,?,?)');
@@ -255,7 +255,7 @@ function va_seed_demo(PDO $pdo): void {
         // News (0-6 items, last 10 years)
         for ($n = 0; $n < ($seed % 7); $n++) {
             $nc = $newsCat[($seed + $n * 3) % count($newsCat)];
-            $insN->execute([$vid, sprintf($nc[0], $name), ['Reuters','Bloomberg','TechCrunch','The Register','FT'][($seed + $n) % 5],
+            $insN->execute([$vid, sprintf($nc[0], $name), 'Demo data',
                 date('Y-m-d', strtotime('-' . (($seed + $n * 97) % 3650) . ' days')), $nc[1], $nc[2],
                 $n % 3 === 0 ? 1 : null, 'Demo-mode adverse media item for evaluation.']);
         }
@@ -285,7 +285,7 @@ function va_seed_demo(PDO $pdo): void {
                 ['critical','high','medium','low'][($idx + $f) % 4], 'Disclosed sub-processor.']);
         }
 
-        // Score history (6 monthly points trending to current) + composite
+        // Illustrative score history (6 monthly points) for the demo charts
         $factors = [
             'assessment' => mt_rand(40, 95), 'breach' => max(5, 100 - ($seed % 4) * 18),
             'footprint' => mt_rand(45, 95), 'news' => max(10, 100 - ($seed % 7) * 9),
@@ -294,11 +294,11 @@ function va_seed_demo(PDO $pdo): void {
         $w = ['assessment'=>.25,'breach'=>.20,'footprint'=>.15,'news'=>.10,'compliance'=>.15,'inherent'=>.15];
         $comp = 0; foreach ($w as $k=>$wt) $comp += $factors[$k] * $wt;
         $comp = (int)round($comp * 10);
-        for ($m = 5; $m >= 0; $m--) {
+        for ($m = 6; $m >= 1; $m--) {
             $insS->execute([$vid, max(0, min(1000, $comp + mt_rand(-70, 70))),
                 json_encode($factors), date('Y-m-d H:i:s', strtotime("-$m months"))]);
         }
-        $insS->execute([$vid, $comp, json_encode($factors), date('Y-m-d H:i:s')]);
+        // Today's score is computed by the real engine (app/risk.php) right after seeding.
         $pdo->prepare('UPDATE vendors SET risk_score = ? WHERE id = ?')->execute([$comp, $vid]);
 
         // Assessments in varied workflow states

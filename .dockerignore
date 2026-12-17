@@ -1,0 +1,11 @@
+.git
+.github
+.env
+.env.*
+!.env.example
+config.php
+uploads/*
+!uploads/.htaccess
+docker-compose.yml
+*.log
+.DS_Store

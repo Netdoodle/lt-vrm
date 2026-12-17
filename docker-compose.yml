@@ -1,0 +1,77 @@
+# LT-VRM — Docker Compose stack
+#   cp .env.example .env   # then set the passwords and admin email
+#   docker compose up -d --build
+# See docs/DOCKER.md.
+name: lt-vrm
+
+x-app-build: &app-build
+  context: .
+  dockerfile: docker/Dockerfile
+
+x-db-env: &db-env
+  VRM_DB_HOST: db
+  VRM_DB_PORT: "3306"
+  VRM_DB_NAME: lt_vrm
+  VRM_DB_USER: lt_vrm
+  VRM_DB_PASSWORD: ${VRM_DB_PASSWORD:?Set VRM_DB_PASSWORD in .env}
+
+services:
+  db:
+    image: mariadb:11.4
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: lt_vrm
+      MARIADB_USER: lt_vrm
+      MARIADB_PASSWORD: ${VRM_DB_PASSWORD:?Set VRM_DB_PASSWORD in .env}
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?Set MARIADB_ROOT_PASSWORD in .env}
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  app:
+    build: *app-build
+    image: lt-vrm:local
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      <<: *db-env
+      VRM_APP_URL: ${VRM_APP_URL:-http://localhost:8080}
+      # First install only. Safe to remove from .env once the admin can sign in.
+      VRM_ADMIN_NAME: ${VRM_ADMIN_NAME:-Administrator}
+      VRM_ADMIN_EMAIL: ${VRM_ADMIN_EMAIL:-}
+      VRM_ADMIN_PASSWORD: ${VRM_ADMIN_PASSWORD:-}
+      VRM_DEMO_DATA: ${VRM_DEMO_DATA:-0}
+    ports:
+      # Loopback only by default. Put a TLS reverse proxy in front before exposing it.
+      - "${VRM_BIND:-127.0.0.1}:${VRM_PORT:-8080}:80"
+    volumes:
+      - uploads:/var/www/html/uploads
+
+  # Daily recompute: scores change with time alone (assessments age, documents expire).
+  scheduler:
+    build: *app-build
+    image: lt-vrm:local
+    restart: unless-stopped
+    depends_on:
+      - app
+    user: www-data
+    environment:
+      <<: *db-env
+    command:
+      - sh
+      - -c
+      - |
+        sleep 60
+        while true; do
+          if php /var/www/html/bin/recompute.php; then sleep 86400; else sleep 300; fi
+        done
+
+volumes:
+  db-data:
+  uploads:

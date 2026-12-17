@@ -28,6 +28,12 @@ function http_get_json(string $url, array $headers = []): ?array {
     return is_array($j) ? $j : null;
 }
 
+/** Remember when (and how) a vendor was last scanned, so "nothing found" differs from "never scanned". */
+function record_scan(int $vendorId, string $kind, string $mode): void {
+    q('INSERT INTO intel_scans (vendor_id, kind, mode, scanned_at) VALUES (?,?,?,NOW())
+       ON DUPLICATE KEY UPDATE mode = VALUES(mode), scanned_at = VALUES(scanned_at)', [$vendorId, $kind, $mode]);
+}
+
 /* ------------------------------------------------- Breach / dark web scan */
 
 function scan_breaches(int $vendorId): array {
@@ -48,6 +54,7 @@ function scan_breaches(int $vendorId): array {
                    $b['PwnCount'] ?? null, implode(', ', $b['DataClasses'] ?? []),
                    $sev, strip_tags($b['Description'] ?? '')]);
             }
+            record_scan($vendorId, 'breach', 'live');
             audit('scan_breach', 'vendor', $vendorId, 'Live HIBP scan');
             return ['mode' => 'live', 'count' => count($data)];
         }
@@ -72,6 +79,7 @@ function scan_breaches(int $vendorId): array {
            'Demo-mode finding generated for evaluation. Configure a HaveIBeenPwned API key in Settings → Integrations for live data.',
            ($seed + $i) % 14]);
     }
+    record_scan($vendorId, 'breach', 'demo');
     audit('scan_breach', 'vendor', $vendorId, 'Demo-mode scan');
     return ['mode' => 'demo', 'count' => $n];
 }
@@ -84,9 +92,9 @@ function scan_footprint(int $vendorId): array {
     q('DELETE FROM footprint_findings WHERE vendor_id = ?', [$vendorId]);
     $domain = $v['domain'];
     $live = $domain && net_available() && function_exists('dns_get_record');
-    $add = function (string $cat, string $item, string $status, string $detail) use ($vendorId) {
-        q('INSERT INTO footprint_findings (vendor_id, category, item, status, detail) VALUES (?,?,?,?,?)',
-          [$vendorId, $cat, $item, $status, $detail]);
+    $add = function (string $cat, string $item, string $status, string $detail, bool $demo = false) use ($vendorId) {
+        q('INSERT INTO footprint_findings (vendor_id, category, item, status, detail, is_demo) VALUES (?,?,?,?,?,?)',
+          [$vendorId, $cat, $item, $status, $detail, $demo ? 1 : 0]);
     };
 
     if ($live) {
@@ -123,6 +131,7 @@ function scan_footprint(int $vendorId): array {
                  $cnt . ' unique subdomains in certificate-transparency logs' . ($cnt ? ': ' . implode(', ', array_slice(array_keys($subs), 0, 8)) . '…' : ''));
         }
         $add('whois', 'Domain', 'info', $domain . ' — registered domain (passive lookup)');
+        record_scan($vendorId, 'footprint', 'live');
         audit('scan_footprint', 'vendor', $vendorId, 'Live passive scan of ' . $domain);
         $cnt = (int)scalar('SELECT COUNT(*) FROM footprint_findings WHERE vendor_id = ?', [$vendorId]);
         return ['mode' => 'live', 'count' => $cnt];
@@ -144,8 +153,9 @@ function scan_footprint(int $vendorId): array {
     ];
     foreach ($checks as $i => $c) {
         $status = $c[2][($seed + $i) % 3];
-        $add($c[0], $c[1], $status, '[Demo] ' . $c[3]);
+        $add($c[0], $c[1], $status, '[Demo] ' . $c[3], true);
     }
+    record_scan($vendorId, 'footprint', 'demo');
     audit('scan_footprint', 'vendor', $vendorId, 'Demo-mode scan');
     return ['mode' => 'demo', 'count' => count($checks)];
 }
@@ -169,6 +179,7 @@ function scan_news(int $vendorId): array {
                    $a['url'] ?? null, substr($a['publishedAt'] ?? '', 0, 10) ?: null,
                    'adverse', 'medium', mb_substr($a['description'] ?? '', 0, 500)]);
             }
+            record_scan($vendorId, 'news', 'live');
             audit('scan_news', 'vendor', $vendorId, 'Live news scan');
             return ['mode' => 'live', 'count' => count($data['articles'] ?? [])];
         }
@@ -195,12 +206,14 @@ function scan_news(int $vendorId): array {
     for ($i = 0; $i < $n; $i++) {
         $c = $catalog[($seed + $i * 3) % count($catalog)];
         $date = date('Y-m-d', strtotime('-' . (($seed + $i * 97) % 3650) . ' days'));
-        q('INSERT INTO news_items (vendor_id, headline, source, url, published_date, category, severity, summary)
-           VALUES (?,?,?,?,?,?,?,?)',
-          [$vendorId, sprintf($c[0], $v['name']), ['Reuters','Bloomberg','TechCrunch','The Register','FT'][($seed + $i) % 5],
+        // Never attribute generated headlines to real publications.
+        q('INSERT INTO news_items (vendor_id, headline, source, url, published_date, category, severity, summary, is_demo)
+           VALUES (?,?,?,?,?,?,?,?,1)',
+          [$vendorId, sprintf($c[0], $v['name']), 'Demo data',
            null, $date, $c[1], $c[2],
            'Demo-mode adverse media item. Configure a NewsAPI key in Settings → Integrations for live monitoring.']);
     }
+    record_scan($vendorId, 'news', 'demo');
     audit('scan_news', 'vendor', $vendorId, 'Demo-mode scan');
     return ['mode' => 'demo', 'count' => $n];
 }

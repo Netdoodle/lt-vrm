@@ -2,6 +2,9 @@
 # Never commit the generated config (contains DB credentials)
 config.php
 
+# Docker secrets / settings
+.env
+
 # User uploads (keep the folder + its .htaccess, ignore everything else)
 uploads/*
 !uploads/.htaccess

@@ -10,7 +10,8 @@ error_reporting(E_ALL);
 ini_set('display_errors', '1');
 
 $root = dirname(__DIR__);
-$installed = is_file($root . '/config.php');
+// Container installs are configured from the environment and installed by bin/install.php.
+$installed = is_file($root . '/config.php') || getenv('VRM_DB_HOST') !== false;
 
 function h($v): string { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
 
@@ -72,6 +73,15 @@ if (!$installed && $_SERVER['REQUEST_METHOD'] === 'POST' && $allOk) {
             require __DIR__ . '/seed.php';
             va_seed_core($pdo);
             if ($seedDemo) va_seed_demo($pdo);
+
+            // Bring the schema to the current version, then score every vendor with the real engine.
+            require $root . '/app/migrate.php';
+            va_migrate($pdo, 1);
+            $GLOBALS['VA_CONFIG'] = ['db_host' => $dbHost, 'db_port' => $dbPort, 'db_name' => $dbName,
+                                     'db_user' => $dbUser, 'db_pass' => $dbPass, 'app_url' => '', 'debug' => false];
+            require $root . '/app/helpers.php';
+            require $root . '/app/risk.php';
+            foreach (rows('SELECT id FROM vendors') as $vr) recompute_risk((int)$vr['id']);
 
             // Write config.php
             $cfg = "<?php\nreturn [\n"
