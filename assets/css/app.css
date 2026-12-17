@@ -291,6 +291,8 @@ details.page-hint {
 }
 details.page-hint > summary { list-style: none; cursor: pointer; }
 details.page-hint > summary::-webkit-details-marker { display: none; }
+details.page-hint .ph-close { float: right; background: none; border: 0; color: var(--muted); font-size: 1.3rem; line-height: 1; cursor: pointer; padding: 0 .1rem; margin-left: .6rem; }
+details.page-hint .ph-close:hover { color: var(--gold); }
 details.page-hint .ph-more { color: var(--gold); font-size: .78rem; white-space: nowrap; }
 details.page-hint[open] .ph-more { display: none; }
 details.page-hint ul { margin: .5rem 0 .2rem; padding-left: 1.3rem; color: var(--muted); }

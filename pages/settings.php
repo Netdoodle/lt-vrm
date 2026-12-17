@@ -18,6 +18,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash('success', 'Settings saved.');
         redirect('settings');
     }
+    if ($act === 'demo_remove' || $act === 'demo_load') {
+        require_once __DIR__ . '/../install/seed.php';
+        $pdo = db();
+        if ($act === 'demo_remove') {
+            $n = va_demo_remove($pdo);
+            audit('demo_data_removed', 'settings', null, $n . ' vendors');
+            flash('success', 'Demo data removed (' . $n . ' vendors). Your own data is untouched.');
+        } elseif (va_demo_count($pdo) > 0) {
+            flash('error', 'Demo data is already loaded.');
+        } else {
+            va_seed_demo($pdo);
+            foreach ($pdo->query('SELECT id FROM vendors WHERE is_demo = 1')->fetchAll(PDO::FETCH_COLUMN) as $vid) recompute_risk((int)$vid);
+            audit('demo_data_loaded', 'settings');
+            flash('success', 'Demo data loaded.');
+        }
+        redirect('settings');
+    }
     if ($act === 'test_mail') {
         $ok = send_mail(current_user()['email'], 'LT-VRM — SMTP test',
             '<p>If you can read this, your SMTP settings work. 🎉</p>');
@@ -83,6 +100,21 @@ include __DIR__ . '/../partials/header.php';
 </div>
 <button class="btn btn-gold">✓ Save settings</button>
 </form>
+
+<?php require_once __DIR__ . '/../install/seed.php'; $demoCount = va_demo_count(db()); ?>
+<div class="card" style="margin-top:1.1rem">
+  <h2>Demo data <span class="muted small">(<?= $demoCount ? $demoCount . ' sample vendors loaded' : 'not loaded' ?>)</span></h2>
+  <p class="muted small">Sample vendors, assessments, contracts and documents for exploring the platform. Demo data never counts toward live risk scores of your own vendors, and removing it never touches vendors you added.</p>
+  <form method="post"><?= csrf_field() ?>
+    <?php if ($demoCount): ?>
+      <input type="hidden" name="_action" value="demo_remove">
+      <button class="btn btn-outline" onclick="return confirm('Remove all <?= (int)$demoCount ?> demo vendors and their data? This cannot be undone (you can reload the demo set later).')">🗑 Remove demo data</button>
+    <?php else: ?>
+      <input type="hidden" name="_action" value="demo_load">
+      <button class="btn btn-outline">＋ Load demo data</button>
+    <?php endif; ?>
+  </form>
+</div>
 
 <div class="card" style="margin-top:1.1rem">
   <h2>Test email delivery</h2>

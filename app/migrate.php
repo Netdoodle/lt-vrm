@@ -13,9 +13,11 @@
  *   v3  Inherent vs residual split: vendors.control_score holds the control
  *       rating; vendors.risk_score becomes the residual score. Scores are
  *       recomputed by the next recompute run (or on vendor view).
+ *   v4  vendors.is_demo marks the bundled demo dataset so it can be removed or
+ *       reloaded from Settings.
  */
 
-const VA_SCHEMA_VERSION = 3;
+const VA_SCHEMA_VERSION = 4;
 
 /** Run pending migrations if the stored version is behind. Safe to call on every request. */
 function va_migrate_if_needed(): void {
@@ -60,6 +62,14 @@ function va_migrate(PDO $pdo, int $from = 1): void {
     if ($from < 3) {
         if (!va_column_exists($pdo, 'vendors', 'control_score')) {
             $pdo->exec('ALTER TABLE vendors ADD COLUMN control_score SMALLINT UNSIGNED DEFAULT NULL AFTER risk_score');
+        }
+    }
+
+    if ($from < 4) {
+        if (!va_column_exists($pdo, 'vendors', 'is_demo')) {
+            $pdo->exec('ALTER TABLE vendors ADD COLUMN is_demo TINYINT(1) NOT NULL DEFAULT 0 AFTER control_score');
+            // Vendors from the bundled demo dataset all use reserved .example domains.
+            $pdo->exec("UPDATE vendors SET is_demo = 1 WHERE domain LIKE '%.example'");
         }
     }
 
