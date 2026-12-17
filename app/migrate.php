@@ -10,9 +10,12 @@
  *   v2  is_demo flag on footprint_findings and news_items (demo data no longer
  *       counts toward risk scores); intel_scans table records when each live
  *       scan last ran, so "scanned, nothing found" differs from "never scanned".
+ *   v3  Inherent vs residual split: vendors.control_score holds the control
+ *       rating; vendors.risk_score becomes the residual score. Scores are
+ *       recomputed by the next recompute run (or on vendor view).
  */
 
-const VA_SCHEMA_VERSION = 2;
+const VA_SCHEMA_VERSION = 3;
 
 /** Run pending migrations if the stored version is behind. Safe to call on every request. */
 function va_migrate_if_needed(): void {
@@ -52,6 +55,12 @@ function va_migrate(PDO $pdo, int $from = 1): void {
             PRIMARY KEY (vendor_id, kind),
             CONSTRAINT fk_scan_vendor FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+    }
+
+    if ($from < 3) {
+        if (!va_column_exists($pdo, 'vendors', 'control_score')) {
+            $pdo->exec('ALTER TABLE vendors ADD COLUMN control_score SMALLINT UNSIGNED DEFAULT NULL AFTER risk_score');
+        }
     }
 
     $pdo->prepare('INSERT INTO settings (skey, svalue) VALUES (\'schema_version\', ?)

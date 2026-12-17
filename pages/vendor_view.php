@@ -226,11 +226,16 @@ elseif ($tab === 'score'):
   $drivers = risk_drivers($factors);
   $weights = risk_weights();
   $labels = ['assessment' => 'Assessment results', 'breach' => 'Breach exposure', 'footprint' => 'Digital footprint',
-             'news' => 'Adverse media', 'compliance' => 'Compliance health', 'inherent' => 'Inherent criticality'];
+             'news' => 'Adverse media', 'compliance' => 'Compliance health'];
+  $inh = (int)($eval['inherent'] ?? $v['inherent_risk']);
+  $inhBand = inherent_band($inh);
+  $ctl = (int)($eval['control'] ?? 500);
+  $ctlBand = risk_band($ctl);
+  $res = (float)($eval['residual_risk'] ?? 0);
 ?>
 <div class="grid c2">
   <div class="card">
-    <h2>Composite risk score<?= hint('risk_score') ?></h2>
+    <h2>Residual risk score<?= hint('risk_score') ?></h2>
     <?php
       $pct = $v['risk_score'] / 1000;
       $deg = (int)round(360 * $pct);
@@ -257,11 +262,30 @@ elseif ($tab === 'score'):
         <?php endif; ?>
       </div>
     </div>
+    <div class="grid" style="margin-top:1rem;gap:.6rem;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">
+      <div>
+        <div class="small muted">Inherent risk<?= hint('inherent_risk') ?></div>
+        <div><strong><?= $inh ?></strong><span class="muted small">/100</span>
+          <span class="score-badge <?= $inhBand['class'] ?>"><?= e($inhBand['label']) ?></span></div>
+        <div class="small muted">exposure before controls</div>
+      </div>
+      <div>
+        <div class="small muted">Control rating</div>
+        <div><strong><?= $ctl ?></strong><span class="muted small">/1000</span>
+          <span class="score-badge <?= $ctlBand['class'] ?>"><?= e($ctlBand['label']) ?></span></div>
+        <div class="small muted">how well it is managed</div>
+      </div>
+      <div>
+        <div class="small muted">Residual risk</div>
+        <div><strong><?= e((string)$res) ?></strong><span class="muted small">/100</span></div>
+        <div class="small muted">left after controls</div>
+      </div>
+    </div>
     <p class="small" style="margin-top:1rem">
       <strong>Data coverage: <?= (int)round(($eval['coverage'] ?? 0) * 100) ?>%</strong>
-      <span class="muted">of the model is backed by real (non-demo) data.</span>
+      <span class="muted">of the control model is backed by real (non-demo) data.</span>
       <?php if (($eval['raw'] ?? 0) !== ($eval['score'] ?? 0)): ?>
-        <br><span class="muted">Weighted score before caps: <?= (int)$eval['raw'] ?></span>
+        <br><span class="muted">Residual score before caps: <?= (int)$eval['raw'] ?></span>
       <?php endif; ?>
     </p>
     <?php foreach ($eval['caps'] ?? [] as $cap): ?>
@@ -282,7 +306,7 @@ elseif ($tab === 'score'):
     <?php endif; ?>
   </div>
   <div class="card">
-    <h2>Factor breakdown <span class="muted small">(transparent weighted model)</span></h2>
+    <h2>Control rating breakdown <span class="muted small">(transparent weighted model)</span></h2>
     <?php foreach ($weights as $k => $w): $val = $factors[$k] ?? null; ?>
       <div style="margin-bottom:.8rem">
         <div style="display:flex;justify-content:space-between" class="small">
@@ -296,7 +320,8 @@ elseif ($tab === 'score'):
         <div class="meter"><span data-w="<?= (int)($val ?? 0) ?>"></span></div>
       </div>
     <?php endforeach; ?>
-    <p class="help">Composite = Σ(factor × weight) ÷ coverage × 10, over factors with real data only, then caps.
+    <p class="help">Control rating = Σ(factor × weight) ÷ coverage × 10, over factors with real data only.
+      Residual risk = inherent × (1 − <?= VA_MAX_MITIGATION ?> × control ÷ 1000); score = 1000 − residual × 10, then caps.
       Demo-mode findings never count. Below <?= (int)(VA_MIN_COVERAGE * 100) ?>% coverage the score cannot exceed <?= VA_LOW_COVERAGE_CAP ?>;
       a sanctions flag caps it at <?= VA_SANCTIONS_CAP ?> and an open critical issue at <?= VA_CRITICAL_ISSUE_CAP ?>.</p>
   </div>

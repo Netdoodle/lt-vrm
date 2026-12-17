@@ -45,7 +45,8 @@ CREATE TABLE IF NOT EXISTS vendors (
   tier ENUM('critical','high','medium','low') NOT NULL DEFAULT 'medium',
   lifecycle ENUM('onboarding','active','under_review','offboarding','terminated') NOT NULL DEFAULT 'onboarding',
   inherent_risk TINYINT UNSIGNED NOT NULL DEFAULT 50,  -- 0-100 from onboarding answers
-  risk_score SMALLINT UNSIGNED NOT NULL DEFAULT 500,   -- composite 0-1000
+  risk_score SMALLINT UNSIGNED NOT NULL DEFAULT 500,   -- residual 0-1000 (headline)
+  control_score SMALLINT UNSIGNED DEFAULT NULL,        -- control rating 0-1000
   owner_user_id INT UNSIGNED DEFAULT NULL,
   next_review_date DATE DEFAULT NULL,
   created_by INT UNSIGNED DEFAULT NULL,
@@ -249,7 +250,7 @@ CREATE TABLE IF NOT EXISTS risk_scores (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   vendor_id INT UNSIGNED NOT NULL,
   score SMALLINT UNSIGNED NOT NULL,
-  breakdown TEXT,                                  -- JSON of factor scores
+  breakdown TEXT,                                  -- JSON of the full evaluation
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_rs_vendor (vendor_id),
   CONSTRAINT fk_rs_vendor FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE CASCADE
