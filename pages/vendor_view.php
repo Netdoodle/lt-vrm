@@ -100,7 +100,8 @@ if (!$lastCalc || strtotime($lastCalc) < time() - 86400) {
 }
 
 $band = risk_band((int)$v['risk_score']);
-$factors = risk_factors($id);
+$eval = risk_evaluate($id);
+$factors = $eval['factors'] ?? [];
 $contacts = rows('SELECT * FROM vendor_contacts WHERE vendor_id = ? ORDER BY is_primary DESC', [$id]);
 include __DIR__ . '/../partials/header.php';
 
@@ -256,6 +257,20 @@ elseif ($tab === 'score'):
         <?php endif; ?>
       </div>
     </div>
+    <p class="small" style="margin-top:1rem">
+      <strong>Data coverage: <?= (int)round(($eval['coverage'] ?? 0) * 100) ?>%</strong>
+      <span class="muted">of the model is backed by real (non-demo) data.</span>
+      <?php if (($eval['raw'] ?? 0) !== ($eval['score'] ?? 0)): ?>
+        <br><span class="muted">Weighted score before caps: <?= (int)$eval['raw'] ?></span>
+      <?php endif; ?>
+    </p>
+    <?php foreach ($eval['caps'] ?? [] as $cap): ?>
+      <p class="small" style="margin:.3rem 0"><span class="badge badge-high">Capped at <?= (int)$cap['cap'] ?></span>
+      <span class="muted"><?= e($cap['reason']) ?></span></p>
+    <?php endforeach; ?>
+    <?php foreach ($eval['notes'] ?? [] as $note): ?>
+      <p class="small muted" style="margin:.3rem 0">ⓘ <?= e($note) ?></p>
+    <?php endforeach; ?>
     <?php if ($drivers): ?>
       <h3 style="margin-top:1.2rem">What's dragging this score down</h3>
       <?php foreach ($drivers as $dr): ?>
@@ -268,16 +283,22 @@ elseif ($tab === 'score'):
   </div>
   <div class="card">
     <h2>Factor breakdown <span class="muted small">(transparent weighted model)</span></h2>
-    <?php foreach ($weights as $k => $w): $val = $factors[$k] ?? 0; ?>
+    <?php foreach ($weights as $k => $w): $val = $factors[$k] ?? null; ?>
       <div style="margin-bottom:.8rem">
         <div style="display:flex;justify-content:space-between" class="small">
           <span><?= e($labels[$k]) ?> <span class="muted">(<?= (int)($w * 100) ?>%)</span></span>
-          <strong><?= e((string)$val) ?>/100</strong>
+          <?php if ($val === null): ?>
+            <span class="muted">Not assessed</span>
+          <?php else: ?>
+            <strong><?= e((string)$val) ?>/100</strong>
+          <?php endif; ?>
         </div>
-        <div class="meter"><span data-w="<?= (int)$val ?>"></span></div>
+        <div class="meter"><span data-w="<?= (int)($val ?? 0) ?>"></span></div>
       </div>
     <?php endforeach; ?>
-    <p class="help">Composite = Σ(factor × weight) × 10. The full methodology is documented in the User Guide.</p>
+    <p class="help">Composite = Σ(factor × weight) ÷ coverage × 10, over factors with real data only, then caps.
+      Demo-mode findings never count. Below <?= (int)(VA_MIN_COVERAGE * 100) ?>% coverage the score cannot exceed <?= VA_LOW_COVERAGE_CAP ?>;
+      a sanctions flag caps it at <?= VA_SANCTIONS_CAP ?> and an open critical issue at <?= VA_CRITICAL_ISSUE_CAP ?>.</p>
   </div>
 </div>
 <div class="card">

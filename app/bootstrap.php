@@ -7,12 +7,16 @@
 declare(strict_types=1);
 
 $configFile = __DIR__ . '/../config.php';
-if (!is_file($configFile)) {
+if (is_file($configFile)) {
+    $GLOBALS['VA_CONFIG'] = require $configFile;
+} elseif (getenv('VRM_DB_HOST') !== false) {
+    // Container install: configuration comes from the environment.
+    $GLOBALS['VA_CONFIG'] = require __DIR__ . '/env_config.php';
+} else {
     // Not installed yet → send to the installer.
     header('Location: install/index.php');
     exit;
 }
-$GLOBALS['VA_CONFIG'] = require $configFile;
 
 error_reporting(E_ALL);
 ini_set('display_errors', !empty($GLOBALS['VA_CONFIG']['debug']) ? '1' : '0');
@@ -30,8 +34,12 @@ require __DIR__ . '/helpers.php';
 require __DIR__ . '/risk.php';
 require __DIR__ . '/connectors.php';
 require __DIR__ . '/hints.php';
+require __DIR__ . '/migrate.php';
 
 date_default_timezone_set('UTC');
+
+// Bring older databases up to the current schema (cheap check, runs once per upgrade).
+va_migrate_if_needed();
 
 /** Friendly fatal-error page (production). */
 set_exception_handler(function (Throwable $e) {

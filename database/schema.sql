@@ -213,6 +213,7 @@ CREATE TABLE IF NOT EXISTS footprint_findings (
   item VARCHAR(190) NOT NULL,
   status ENUM('pass','warn','fail','info') NOT NULL DEFAULT 'info',
   detail TEXT,
+  is_demo TINYINT(1) NOT NULL DEFAULT 0,          -- demo data never counts toward risk scores
   scanned_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_ff_vendor (vendor_id),
   CONSTRAINT fk_ff_vendor FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE CASCADE
@@ -229,8 +230,19 @@ CREATE TABLE IF NOT EXISTS news_items (
   severity ENUM('low','medium','high') NOT NULL DEFAULT 'medium',
   relevant TINYINT(1) DEFAULT NULL,                -- analyst disposition; NULL = not reviewed
   summary TEXT,
+  is_demo TINYINT(1) NOT NULL DEFAULT 0,          -- demo data never counts toward risk scores
   INDEX idx_ni_vendor (vendor_id),
   CONSTRAINT fk_ni_vendor FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- When each intelligence scan last ran per vendor ("scanned, nothing found" vs "never scanned").
+CREATE TABLE IF NOT EXISTS intel_scans (
+  vendor_id INT UNSIGNED NOT NULL,
+  kind ENUM('breach','footprint','news') NOT NULL,
+  mode ENUM('live','demo') NOT NULL,
+  scanned_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (vendor_id, kind),
+  CONSTRAINT fk_scan_vendor FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS risk_scores (

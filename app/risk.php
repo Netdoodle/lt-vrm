@@ -16,16 +16,41 @@
  *   Compliance health         15%    Valid docs + contract clauses + open issues
  *   Inherent criticality      15%    Onboarding inherent-risk questionnaire
  *
- * Composite = round( Σ(factor × weight) × 10 )  →  0–1000.
+ * Composite = round( Σ(factor × weight) / coverage × 10 )  →  0–1000.
  * Bands: 0–399 Critical · 400–599 High · 600–749 Moderate · 750–899 Good · 900–1000 Excellent.
+ *
+ * Data honesty rules:
+ *  - Demo-mode findings NEVER count. An external-intelligence factor (breach,
+ *    footprint, news) with no real data is "not assessed" (null) and its weight
+ *    is spread over the factors that do have data. "coverage" is the share of
+ *    the model backed by real data.
+ *  - Internal factors (assessment, compliance, inherent) always count: "never
+ *    assessed" is a known gap, scored as neutral-50, not missing data.
+ *  - Missing data must not inflate a score: below 60% coverage the score is
+ *    capped at 749 (top of Moderate).
+ *  - Hard caps override the average: sanctions "flagged" caps at 399 (Critical);
+ *    an open critical issue caps at 599 (High).
  */
+
+const VA_INTEL_FACTORS    = ['breach', 'footprint', 'news'];
+const VA_MIN_COVERAGE     = 0.60;
+const VA_LOW_COVERAGE_CAP = 749;
+const VA_SANCTIONS_CAP    = 399;
+const VA_CRITICAL_ISSUE_CAP = 599;
+const VA_STALE_INTEL_DAYS = 365;
 
 function risk_weights(): array {
     return ['assessment' => 0.25, 'breach' => 0.20, 'footprint' => 0.15,
             'news' => 0.10, 'compliance' => 0.15, 'inherent' => 0.15];
 }
 
-/** Compute all factor scores (0-100 each) for a vendor. */
+/** When a vendor's live intelligence scan of this kind last ran (null = never live-scanned). */
+function last_live_scan(int $vendorId, string $kind): ?string {
+    $at = scalar("SELECT scanned_at FROM intel_scans WHERE vendor_id = ? AND kind = ? AND mode = 'live'", [$vendorId, $kind]);
+    return $at ? (string)$at : null;
+}
+
+/** Compute all factor scores (0-100 each, null = not assessed) for a vendor. */
 function risk_factors(int $vendorId): array {
     $v = row('SELECT * FROM vendors WHERE id = ?', [$vendorId]);
     if (!$v) return [];
@@ -47,29 +72,38 @@ function risk_factors(int $vendorId): array {
     }
 
     // 2) Breach exposure: start at 100, subtract per finding by severity, recency-weighted.
-    $breach = 100.0;
-    foreach (rows('SELECT severity, breach_date, dark_web_mentions FROM breach_findings WHERE vendor_id = ?', [$vendorId]) as $b) {
+    //    Only live (HIBP) and analyst-entered findings count. Without either, not assessed.
+    $realBreaches = rows("SELECT severity, breach_date, dark_web_mentions FROM breach_findings
+                          WHERE vendor_id = ? AND source <> 'demo'", [$vendorId]);
+    $breach = ($realBreaches || last_live_scan($vendorId, 'breach')) ? 100.0 : null;
+    foreach ($realBreaches as $b) {
         $penalty = ['low' => 5, 'medium' => 12, 'high' => 22, 'critical' => 35][$b['severity']] ?? 12;
         $ageYears = $b['breach_date'] ? max(0, (time() - strtotime($b['breach_date'])) / 31557600) : 1;
         $recency = $ageYears < 1 ? 1.0 : ($ageYears < 3 ? 0.7 : 0.4);   // old breaches hurt less
         $breach -= $penalty * $recency;
         $breach -= min(10, (int)$b['dark_web_mentions'] * 0.5);
     }
-    $breach = max(0, $breach);
+    if ($breach !== null) $breach = max(0, $breach);
 
-    // 3) Footprint hygiene: pass=1, warn=0.5, fail=0 over all checks; no data → neutral 60.
+    // 3) Footprint hygiene: pass=1, warn=0.5, fail=0 over real (non-demo) checks; none → not assessed.
     $fp = row("SELECT SUM(status='pass') p, SUM(status='warn') w, SUM(status='fail') f,
-               COUNT(*) t FROM footprint_findings WHERE vendor_id = ? AND status <> 'info'", [$vendorId]);
+               COUNT(*) t FROM footprint_findings WHERE vendor_id = ? AND status <> 'info' AND is_demo = 0", [$vendorId]);
     $footprint = ($fp && (int)$fp['t'] > 0)
         ? (((int)$fp['p'] + 0.5 * (int)$fp['w']) / (int)$fp['t']) * 100
-        : 60.0;
+        : null;
 
-    // 4) Adverse media: 100 minus severity-weighted relevant items (analyst-dismissed items ignored).
-    $news = 100.0;
-    foreach (rows("SELECT severity FROM news_items WHERE vendor_id = ? AND (relevant = 1 OR relevant IS NULL)", [$vendorId]) as $n) {
-        $news -= ['low' => 4, 'medium' => 8, 'high' => 15][$n['severity']] ?? 8;
+    // 4) Adverse media: 100 minus severity-weighted relevant real items (analyst-dismissed items ignored).
+    //    Assessed once a live scan ran or any real item exists; otherwise not assessed.
+    $newsAssessed = last_live_scan($vendorId, 'news')
+        || (int)scalar('SELECT COUNT(*) FROM news_items WHERE vendor_id = ? AND is_demo = 0', [$vendorId]) > 0;
+    $news = $newsAssessed ? 100.0 : null;
+    if ($newsAssessed) {
+        foreach (rows("SELECT severity FROM news_items WHERE vendor_id = ? AND is_demo = 0
+                       AND (relevant = 1 OR relevant IS NULL)", [$vendorId]) as $n) {
+            $news -= ['low' => 4, 'medium' => 8, 'high' => 15][$n['severity']] ?? 8;
+        }
+        $news = max(0, $news);
     }
-    $news = max(0, $news);
 
     // 5) Compliance health: documents valid + contract clauses + open issues.
     $score = 100.0;
@@ -89,25 +123,76 @@ function risk_factors(int $vendorId): array {
     // 6) Inherent criticality: invert the 0-100 inherent risk captured at onboarding.
     $inherent = max(0, 100 - (int)$v['inherent_risk']);
 
+    $r = fn (?float $x) => $x === null ? null : round($x, 1);
     return [
-        'assessment' => round($assessment, 1), 'breach' => round($breach, 1),
-        'footprint'  => round($footprint, 1),  'news'   => round($news, 1),
-        'compliance' => round($compliance, 1), 'inherent' => round($inherent, 1),
+        'assessment' => $r($assessment), 'breach' => $r($breach),
+        'footprint'  => $r($footprint),  'news'   => $r($news),
+        'compliance' => $r($compliance), 'inherent' => $r((float)$inherent),
     ];
+}
+
+/**
+ * Full evaluation: factors, coverage, the uncapped weighted score, caps applied,
+ * the final 0-1000 score, and plain-language notes for the analyst.
+ */
+function risk_evaluate(int $vendorId): array {
+    $factors = risk_factors($vendorId);
+    if (!$factors) return [];
+    $v = row('SELECT tier, sanctions_status FROM vendors WHERE id = ?', [$vendorId]);
+
+    $coverage = 0.0; $sum = 0.0;
+    foreach (risk_weights() as $k => $w) {
+        if ($factors[$k] === null) continue;
+        $coverage += $w;
+        $sum += $factors[$k] * $w;
+    }
+    $raw = $coverage > 0 ? (int)max(0, min(1000, round($sum / $coverage * 10))) : 500;
+
+    $caps = [];
+    if ($coverage < VA_MIN_COVERAGE) {
+        $caps[] = ['cap' => VA_LOW_COVERAGE_CAP,
+                   'reason' => 'Only ' . (int)round($coverage * 100) . '% of the model has real data — run live scans to lift this cap'];
+    }
+    if (($v['sanctions_status'] ?? '') === 'flagged') {
+        $caps[] = ['cap' => VA_SANCTIONS_CAP, 'reason' => 'Vendor is flagged on a sanctions / watch list'];
+    }
+    $crit = (int)scalar("SELECT COUNT(*) FROM issues WHERE vendor_id = ? AND severity = 'critical'
+                         AND status IN ('open','in_remediation','overdue')", [$vendorId]);
+    if ($crit > 0) {
+        $caps[] = ['cap' => VA_CRITICAL_ISSUE_CAP, 'reason' => $crit . ' open critical issue' . ($crit > 1 ? 's' : '')];
+    }
+    $score = $raw;
+    foreach ($caps as $c) $score = min($score, $c['cap']);
+
+    $notes = [];
+    $missing = array_keys(array_filter($factors, fn ($x) => $x === null));
+    if ($missing) {
+        $notes[] = 'Not assessed (no live data): ' . implode(', ', $missing) . '. Demo-mode results never count toward the score.';
+    }
+    if (($v['sanctions_status'] ?? '') === 'unchecked' && in_array($v['tier'] ?? '', ['critical', 'high'], true)) {
+        $notes[] = 'Sanctions status is unchecked for a ' . $v['tier'] . '-tier vendor.';
+    }
+    foreach (VA_INTEL_FACTORS as $k) {
+        $at = last_live_scan($vendorId, $k);
+        if ($at && strtotime($at) < time() - VA_STALE_INTEL_DAYS * 86400) {
+            $notes[] = ucfirst($k) . ' data is over a year old (last live scan ' . substr($at, 0, 10) . ').';
+        }
+    }
+
+    return ['factors' => $factors, 'coverage' => round($coverage, 2), 'raw' => $raw,
+            'caps' => $caps, 'score' => $score, 'notes' => $notes];
 }
 
 /** Recompute, persist and return the composite 0-1000 score. */
 function recompute_risk(int $vendorId): int {
-    $factors = risk_factors($vendorId);
-    if (!$factors) return 500;
-    $total = 0.0;
-    foreach (risk_weights() as $k => $w) $total += $factors[$k] * $w;
-    $composite = (int)max(0, min(1000, round($total * 10)));
+    $eval = risk_evaluate($vendorId);
+    if (!$eval) return 500;
+    $composite = $eval['score'];
 
     $old = (int)scalar('SELECT risk_score FROM vendors WHERE id = ?', [$vendorId]);
     q('UPDATE vendors SET risk_score = ? WHERE id = ?', [$composite, $vendorId]);
     q('INSERT INTO risk_scores (vendor_id, score, breakdown) VALUES (?,?,?)',
-      [$vendorId, $composite, json_encode($factors)]);
+      [$vendorId, $composite, json_encode($eval)]);
 
     if ($old && $composite < $old - 75) {
         $name = (string)scalar('SELECT name FROM vendors WHERE id = ?', [$vendorId]);
@@ -124,9 +209,10 @@ function risk_drivers(array $factors): array {
         'compliance' => 'Contract & document compliance', 'inherent' => 'Inherent criticality',
     ];
     $out = [];
+    $factors = array_filter($factors, fn ($x) => $x !== null);
     asort($factors);
     foreach ($factors as $k => $v) {
-        if ($v < 70) $out[] = ['label' => $labels[$k] ?? $k, 'value' => $v];
+        if ($v !== null && $v < 70) $out[] = ['label' => $labels[$k] ?? $k, 'value' => $v];
     }
     return array_slice($out, 0, 3);
 }

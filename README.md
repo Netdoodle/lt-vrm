@@ -94,6 +94,15 @@ handful of vendors. LT-VRM is different:
    assessments, and scores instantly.
 5. **Sign in.** You're now running a full TPRM program. 🎉
 
+### 🐳 Or run it with Docker
+
+```bash
+cp .env.example .env    # set passwords + first admin account
+docker compose up -d --build
+```
+
+MariaDB, the app, and a daily score-recompute scheduler. Details: **[docs/DOCKER.md](docs/DOCKER.md)**.
+
 📖 Full walkthrough: **[docs/INSTALL.md](docs/INSTALL.md)** · Stuck on a permission check?
 **[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)** fixes it in a minute.
 
@@ -126,9 +135,18 @@ A transparent, explainable model — **lower = more dangerous, higher = more sec
 | Inherent criticality | 15% |
 | Adverse media | 10% |
 
-`Composite = Σ(factor 0–100 × weight) × 10`
+`Composite = Σ(factor 0–100 × weight) ÷ coverage × 10`, over factors with real data only.
 
 **Bands:** 0–399 Critical · 400–599 High · 600–749 Moderate · 750–899 Good · 900–1000 Excellent.
+
+**Data honesty rules:**
+
+- **Demo-mode findings never count.** Breach, footprint and news factors with no live or analyst-entered data
+  show as *Not assessed*, and their weight is spread over the factors that do have data.
+- **Coverage** is the share of the model backed by real data. Below 60% the score cannot exceed **749**
+  (missing data must not make a vendor look good).
+- **Hard caps:** a sanctions flag caps the score at **399**; an open critical issue caps it at **599**.
+- Assessments decay toward neutral after 12 months; scores are recomputed daily.
 
 ---
 
