@@ -47,11 +47,6 @@ if (is_logged_in()) {
         ['issues', '⚑', 'Issues & Remediation'],
         ['offboarding', '⏏', 'Offboarding'],
       ],
-      'GROW' => [
-        ['learn', '🎓', 'Learn TPRM'],
-        ['https://learntprm.com', '⚔', 'TPRM Warrior Cert ↗'],
-        ['https://learntprm.com/jobs', '💼', 'TPRM Jobs ↗'],
-      ],
       'ADMIN' => [
         ['users', '👤', 'Users & Access'],
         ['settings', '⚙', 'Settings'],

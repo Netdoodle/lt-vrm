@@ -43,6 +43,18 @@
     if (x) x.addEventListener('click', function () { back.classList.remove('open'); });
   });
 
+  /* Dismissible page tips (remembered per page in this browser) */
+  document.querySelectorAll('details.page-hint[data-dismiss-key]').forEach(function (d) {
+    var key = 'va_hint_closed_' + d.getAttribute('data-dismiss-key');
+    try { if (localStorage.getItem(key)) { d.remove(); return; } } catch (e) {}
+    var x = d.querySelector('.ph-close');
+    if (x) x.addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      try { localStorage.setItem(key, '1'); } catch (err) {}
+      d.remove();
+    });
+  });
+
   /* Auto-dismiss flash messages */
   document.querySelectorAll('.flash[data-auto]').forEach(function (f) {
     setTimeout(function () {

@@ -241,7 +241,7 @@ function va_page_hints(): array {
 function page_hint_strip(string $page): string {
     $h = va_page_hints()[$page] ?? null;
     if (!$h) return '';
-    $out = '<details class="page-hint"><summary><span class="ph-ico">💡</span> <strong>'
+    $out = '<details class="page-hint" data-dismiss-key="' . e($page) . '"><summary><button type="button" class="ph-close" aria-label="Dismiss this tip" title="Dismiss">×</button><span class="ph-ico">💡</span> <strong>'
          . e($h[0]) . '</strong> — <span class="muted">' . e($h[1])
          . '</span> <span class="ph-more">What can I do here? ▾</span></summary><ul>';
     foreach ($h[2] as $d) $out .= '<li>' . e($d) . '</li>';
@@ -280,8 +280,6 @@ function journey_steps(): array {
         url('dashboard'), true];
     $steps[] = ['Generate a board report', 'Reports → board report → print or save as PDF for leadership.',
         url('board_report'), $done("SELECT COUNT(*) FROM audit_log WHERE action = 'export'")];
-    $steps[] = ['Level up at LearnTPRM.com', 'Learn the lifecycle in-app, then take the free TPRM Warrior certification.',
-        url('learn'), false];
     return $steps;
 }
 

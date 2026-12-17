@@ -79,8 +79,26 @@ function va_seed_core(PDO $pdo): void {
     }
 }
 
+/** Number of vendors that belong to the demo dataset. */
+function va_demo_count(PDO $pdo): int {
+    return (int)$pdo->query('SELECT COUNT(*) FROM vendors WHERE is_demo = 1')->fetchColumn();
+}
+
+/** Delete the demo dataset (vendors cascade to their documents, contracts, assessments, etc.). */
+function va_demo_remove(PDO $pdo): int {
+    $n = va_demo_count($pdo);
+    $pdo->exec('DELETE FROM risk_register WHERE vendor_id IN (SELECT id FROM vendors WHERE is_demo = 1)');
+    $pdo->exec('DELETE FROM vendors WHERE is_demo = 1');
+    $pdo->exec("DELETE FROM alerts WHERE vendor_id IS NULL AND message IN (
+        '7 assessments are awaiting analyst review',
+        'Multiple contracts expire within 60 days — see Calendar',
+        'New adverse media detected across your vendor portfolio')");
+    return $n;
+}
+
 function va_seed_demo(PDO $pdo): void {
     mt_srand(360360); // deterministic demo data
+    $firstId = (int)$pdo->query('SELECT COALESCE(MAX(id),0) FROM vendors')->fetchColumn();
 
     $vendors = [
         // name, domain, industry, country, city, tier, data, services
@@ -338,4 +356,6 @@ function va_seed_demo(PDO $pdo): void {
     $insAl->execute([null, 'assessment_due', '7 assessments are awaiting analyst review', 'warning']);
     $insAl->execute([null, 'contract_expiry', 'Multiple contracts expire within 60 days — see Calendar', 'warning']);
     $insAl->execute([null, 'news', 'New adverse media detected across your vendor portfolio', 'info']);
+
+    $pdo->prepare('UPDATE vendors SET is_demo = 1 WHERE id > ?')->execute([$firstId]);
 }

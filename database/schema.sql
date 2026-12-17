@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS vendors (
   inherent_risk TINYINT UNSIGNED NOT NULL DEFAULT 50,  -- 0-100 from onboarding answers
   risk_score SMALLINT UNSIGNED NOT NULL DEFAULT 500,   -- residual 0-1000 (headline)
   control_score SMALLINT UNSIGNED DEFAULT NULL,        -- control rating 0-1000
+  is_demo TINYINT(1) NOT NULL DEFAULT 0,               -- part of the removable demo dataset
   owner_user_id INT UNSIGNED DEFAULT NULL,
   next_review_date DATE DEFAULT NULL,
   created_by INT UNSIGNED DEFAULT NULL,

@@ -158,14 +158,4 @@ include __DIR__ . '/../partials/header.php';
   </div>
 </div>
 
-<div class="card" style="background:linear-gradient(120deg, rgba(238,192,92,.07), transparent 60%), var(--card)">
-  <div style="display:flex;gap:1rem;align-items:center;flex-wrap:wrap">
-    <div style="flex:1;min-width:260px">
-      <h2>Become a TPRM Warrior 🥷</h2>
-      <p class="muted small">Sharpen your skills with the world's hardest free TPRM certification, practical lifecycle guides and live job boards — by LearnTPRM.com.</p>
-    </div>
-    <a class="btn btn-gold" href="<?= e(url('learn')) ?>">Open Learn TPRM →</a>
-    <a class="btn btn-outline" href="https://learntprm.com/jobs" target="_blank" rel="noopener">TPRM Jobs ↗</a>
-  </div>
-</div>
 <?php include __DIR__ . '/../partials/footer.php';
